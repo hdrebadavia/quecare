@@ -49,7 +49,7 @@ assistantRouter.post('/',rate,async(req,res)=>{
   return reply(directoryAnswer(rows,decision,lang));
  }
  if(decision.intent!=='research'){
-  if(decision.intent==='greeting'||decision.intent==='clarify'||decision.intent==='out_of_scope'||decision.intent==='medical'||decision.intent==='emergency'||decision.intent==='unsafe')return reply(template(decision.intent,lang));
+  if(decision.intent==='greeting'||decision.intent==='clarify'||decision.intent==='invalid_quantity'||decision.intent==='out_of_scope'||decision.intent==='medical'||decision.intent==='emergency'||decision.intent==='unsafe')return reply(template(decision.intent,lang));
   return reply(template('clarify',lang));
  }
  remember(id,who,d.facilityId,decision);

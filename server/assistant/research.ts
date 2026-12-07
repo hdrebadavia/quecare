@@ -1,21 +1,38 @@
 import type {Area,Evidence,Service} from './types.js';
 import {documents,type SearchDocument} from './sources.js';
-import {extractServices} from './classifier.js';
+import {extractServices,serviceMentions} from './classifier.js';
 import {extractWithGroq,type Extraction} from './groq.js';
 const amount='(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)';
-const currency='(?:₱|\\bPHP\\s*|\\bP\\s*|\\bpesos?\\s*)';
-export function readPrice(quote:string):{min:number;max:number}|undefined {
- // Reject ambiguous packages, discounts, "from", and multiple separate prices.
- if(/\b(?:package|bundle|promo|discount|starting|starts at|from|up to|as low as|per month|installment|free|formerly|regular price|save|not available|excluding|additional fee|parking|delivery|shipping)\b/i.test(quote))return;
- const range=new RegExp(currency+'\\s*'+amount+'\\s*(?:[-–—]|to)\\s*(?:'+currency+'\\s*)?'+amount,'i');
- const single=new RegExp(currency+'\\s*'+amount+'(?!\\d|[.,]\\d)','gi');
- const hits=[...quote.matchAll(single)];
- const r=range.exec(quote);
- if(!r&&hits.length!==1||r&&hits.length>2)return;
+const currency='(?:₱|\\bPHP|\\bP|\\bpesos?)';
+const rangeSeparator='\\s*(?:[-–—]|to\\b)\\s*';
+const pricePattern=new RegExp(currency+'\\s*'+amount+
+ '(?:'+rangeSeparator+'(?:'+currency+'\\s*)?'+amount+')?'+
+ '(?!\\d|[.,]\\d|'+rangeSeparator+'(?:'+currency+'\\s*)?[\\d.,])','gi');
+function findPrice(quote:string){
+ // Require one unambiguous price expression, including both endpoints of a range.
+ if(/\b(?:package|bundle|promo|discount|starting|starts at|from|up to|as low as|per month|installment|free|formerly|regular price|save|not available|excluding|additional fee|parking|delivery|shipping|membership|(?:registration|processing|administrative) fees?)\b/i.test(quote))return;
+ const hits=[...quote.matchAll(pricePattern)];
+ if(hits.length!==1)return;
+ const [match]=hits;
  const parse=(x:string)=>Number(x.replaceAll(',',''));
- const min=parse(r?.[1]??hits[0]?.[1]??''),max=parse(r?.[2]??hits[0]?.[1]??'');
+ const min=parse(match[1]),max=parse(match[2]??match[1]);
  if(!Number.isFinite(min)||!Number.isFinite(max)||min<=0||max<min||max>10_000_000)return;
- return {min,max};
+ return {price:{min,max},start:match.index,end:match.index+match[0].length};
+}
+export function readPrice(quote:string){
+ return findPrice(quote)?.price;
+}
+function servicePrice(text:string,service:string){
+ const hit=findPrice(text);
+ if(!hit)return;
+ // Limit the words between the service and amount to explicit price notation.
+ const linked=serviceMentions(text,service).some(match=>{
+  const serviceEnd=match.index+match[0].length;
+  if(serviceEnd<=hit.start)return /^\s*(?:[:=–—-]\s*)?(?:(?:fee|price|rate|cost)\b\s*)?(?:(?:is|of|at|costs?|for)\s+)?[:=(]?\s*$/i.test(text.slice(serviceEnd,hit.start));
+  if(hit.end<=match.index)return /^\s*(?:(?:for|per)\s+|[:=–—-]\s*)$/i.test(text.slice(hit.end,match.index));
+  return false;
+ });
+ return linked?hit.price:undefined;
 }
 function contains(text:string,part:string){return text.toLocaleLowerCase().includes(part.toLocaleLowerCase());}
 function local(text:string,area:Area){
@@ -33,7 +50,10 @@ export function validateEvidence(docs:SearchDocument[],matches:Extraction[],serv
   if(!names.some(s=>s.name===m.service))continue;
   // A price must be unambiguously attached to a single service in the quoted evidence.
   const fullNames=extractServices(snippet);
-  const price=names.length===1&&readPrice(m.quote)!==undefined&&fullNames.length===1&&fullNames[0].name===m.service&&local(combined,area)&&!(/\b(?:per person|per session|per test|per visit)\b/i.test(snippet)&&m.service==='Laboratory test')?readPrice(snippet):undefined;
+  const singleService=names.length===1&&fullNames.length===1&&fullNames[0].name===m.service;
+  const ambiguousUnit=m.service==='Laboratory test'&&/\b(?:per person|per session|per test|per visit)\b/i.test(snippet);
+  const price=singleService&&!ambiguousUnit&&local(combined,area)&&servicePrice(m.quote,m.service)
+   ?servicePrice(snippet,m.service):undefined;
   const literal=(v:string|null)=>v&&v.length>=3&&(contains(m.quote,v)||contains(doc.source.title,v))&&!malicious.test(v)?v:undefined;
   const provider=local(combined,area)&&m.provider&&/\b(?:hospital|clinic|laborator(?:y|ies)|diagnostic|medical|health|center|centre|dental|infirmary)\b/i.test(m.provider)?literal(m.provider):undefined;
   const address=provider?literal(m.address):undefined,phone=provider?literal(m.phone):undefined;
