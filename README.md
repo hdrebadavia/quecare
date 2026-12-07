@@ -33,7 +33,7 @@ All sample people, schedules, and notes are fictional. The initial daily session
 - **Appointments:** authorized staff create Health Unit-owned activities, venues, and capacity-controlled slots. Patients with accounts book online; staff can reserve for existing patient profiles. Staff arrival confirmation converts appointments to live entries. Late check-in needs a reason; early check-in is rejected.
 - **Records:** providers document a visit at their Health Unit. Administrators and Queue Officers cannot read clinical notes. Patients select individual records for sharing; destination providers verify consent before access. Guests can use provider-assisted verified consent. Sharing includes only the selected notes and their attachments and can be revoked.
 - **Account linking:** Queue Officers/admins can link a verified guest profile to a matching, otherwise unused patient account through the registration dialog. Identity and account ownership must be verified in person. Automatic merging of profiles with existing care history is intentionally refused.
-- **Directory and assistant:** facility admins submit service/FAQ/cost entries; CHO approves publication. Cost references require a range and source. The assistant returns matched approved information locally and can optionally summarize non-cost content through Groq. No fabricated healthcare price list is included.
+- **Directory and assistant:** facility admins submit service/FAQ/cost entries; CHO approves publication. Cost references require a range and source. The assistant returns approved public service and FAQ information, and can research external service prices and provider options through web search and Groq evidence extraction. No administrator-maintained external price catalog is needed.
 - **Research:** baseline observations, per-station waiting/service metrics, daily outcomes, appointment counts, and aggregate CSV exports. Timing calculations exclude reconstructed outage registrations. Surveys and statistical analysis remain external.
 
 ## Architecture
@@ -53,7 +53,8 @@ The local app works without provider accounts. All keys belong in `.env` or host
 | Supabase/Neon PostgreSQL | Set `DATABASE_URL` to the provider's PostgreSQL connection string, using its recommended SSL and pooling settings. Run migrations against that database. |
 | Supabase private storage | Set `STORAGE_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_STORAGE_BUCKET`. Create a **private** bucket. The backend proxies authorized downloads. |
 | Resend email | Set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and verified `EMAIL_FROM`. Otherwise messages are written to private `.local/emails/*.json`. |
-| Groq | Set `AI_PROVIDER=groq`, `GROQ_API_KEY`, and optionally `GROQ_MODEL`. With no key, on limits, or on timeout, approved directory answers remain available. |
+| Groq | Set `AI_PROVIDER=groq`, `GROQ_API_KEY`, and optionally `GROQ_MODEL`. Used to extract structured evidence from public search results. With no key, on limits, or on timeout, approved directory answers remain available. |
+| Brave Web Search | Set server-only `BRAVE_SEARCH_API_KEY` for external service costs and provider search. See [assistant setup](docs/ai-assistant.md). |
 | Hosting | `npm ci`, `npm run build`, `npm run db:migrate`, then `npm start`. Set `NODE_ENV=production`, `APP_URL` to the canonical HTTPS origin, and `PORT` as supplied by the host. Frontend and backend share the same origin. |
 
 For an empty production database, set `INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_EMAIL`, and `INITIAL_ADMIN_PASSWORD` (12+ characters) in the private provisioning environment, then run `npm run db:bootstrap`. This creates the seven Health Units and a CHO administrator without demo data. Remove the provisioning password afterward and configure queues through Administration.
@@ -101,3 +102,6 @@ CHO/system administrators can open **Administration → Health Units** to add un
 Only unused units can be permanently deleted. Any assigned user (including disabled accounts), queue, session, activity, clinical record, sharing authorization, directory entry, or baseline metric blocks deletion. The interface lists the blockers, and the server rechecks them transactionally. Audit history is retained after deletion. If no units exist, a system administrator can sign in and create the first one.
 
 Run `npm run verify:health-units` to build and verify management in Chrome using an isolated local PostgreSQL schema. It defaults to `postgresql://127.0.0.1:55432/quecare`; override with `TEST_DATABASE_URL` for a dedicated test database and `CHROME_PATH` for another Chrome executable. The schema is removed afterward.
+
+### External healthcare service assistant
+See [AI assistant setup, evidence rules and staging checklist](docs/ai-assistant.md). Configure server-only `BRAVE_SEARCH_API_KEY` and existing Groq settings for web research; no external price catalog is needed.

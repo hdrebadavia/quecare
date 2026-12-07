@@ -47,7 +47,7 @@ export default function App(){
     </div><button className="assistant-fab" onClick={()=>setAssistant(true)} aria-label="Ask QueCare"><Sparkles size={20}/><span>Ask QueCare</span></button>
     {login&&<AuthModal onClose={()=>setLogin(false)} onSuccess={async()=>{await refreshUser();setLogin(false);setRevision(r=>r+1);}} demo={config?.demo}/>}
     {reset&&<Modal title="Choose a new password" onClose={()=>location.assign('/')}><Form label="Reset password" onSubmit={async d=>{await api('/auth/reset','POST',{token:reset,password:value(d,'password')});notify('Password updated. You can now sign in.');history.replaceState(null,'','/');setLogin(true);ctx.bump();}}><Field label="New password (at least 10 characters)"><input name="password" type="password" minLength={10} maxLength={128} required/></Field></Form></Modal>}
-    {assistant&&<Assistant ctx={ctx} onClose={()=>setAssistant(false)}/>}
+    {assistant&&<Assistant key={facility.id+":"+(user?.id??"guest")} ctx={ctx} onClose={()=>setAssistant(false)}/>}
     {toast&&<div role="status" className={`toast ${toast.error?'error':''}`}><span>{toast.message}</span><button className="icon-button" onClick={()=>setToast(null)} aria-label="Dismiss"><X size={16}/></button></div>}
   </div>;
 }
