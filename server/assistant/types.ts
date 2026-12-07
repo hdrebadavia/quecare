@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type {ProviderBrand} from './private-providers.js';
 export const inputSchema = z.object({
   facilityId:z.uuid(), question:z.string().trim().min(2).max(1500),
   conversationId:z.uuid().optional(), language:z.enum(['en','fil']).optional(),
@@ -10,7 +11,7 @@ export type Input = z.infer<typeof inputSchema>;
 export type Language = 'en'|'fil';
 export type Service = {name:string;quantity:number};
 export type Intent = 'research'|'directory'|'greeting'|'clarify'|'invalid_quantity'|'out_of_scope'|'medical'|'emergency'|'unsafe'|'followup';
-export type Decision = {intent:Intent;services:Service[];topic?:string;assistance?:boolean;requirements?:boolean;providerSearch?:boolean};
+export type Decision = {intent:Intent;services:Service[];topic?:string;assistance?:boolean;requirements?:boolean;providerSearch?:boolean;providerBrands?:ProviderBrand[]};
 export type Source = {id:string;title:string;source:string;url?:string;updatedAt?:string;retrievedAt?:string;confidence?:'higher'|'limited'|'low';excerpt?:string};
 export type Evidence = {source:Source;service:string;provider?:string;area?:string;address?:string;phone?:string;min?:number;max?:number;coordinates?:{latitude:number;longitude:number};package?:boolean};
 export type Area = {city:string;province:string;barangay?:string;query:string};

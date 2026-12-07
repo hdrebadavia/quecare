@@ -1,4 +1,5 @@
 import type {Decision,Service} from './types.js';
+import {recognizedProviderBrands} from './private-providers.js';
 // Public service vocabulary only: no price/provider catalog and no patient data.
 const terms: [string,RegExp][] = [
  ['CBC',/\b(?:cbc|complete blood count)\b/gi],['Urinalysis',/\b(?:urinalysis|urine test)\b/gi],
@@ -15,7 +16,7 @@ const terms: [string,RegExp][] = [
  ['Dental cleaning',/\b(?:dental cleaning|oral prophylaxis)\b/gi],['Tooth extraction',/\b(?:tooth extraction|bunot ng ngipin)\b/gi],
  ['Physical therapy',/\b(?:physical therapy|physiotherapy)\b/gi],['Dialysis',/\b(?:dialysis|hemodialysis)\b/gi],
  ['Vaccination',/\b(?:vaccination|vaccine|bakuna)\b/gi],['Medical consultation',/\b(?:consultation|checkup|check-up|check up)\b/gi],
- ['Laboratory test',/\b(?:laboratory tests?|lab tests?)\b/gi],['Eye examination',/\b(?:eye exam(?:ination)?|vision test)\b/gi],
+ ['Laboratory test',/\b(?:laboratory (?:tests?|examinations?|services)|lab tests?)\b/gi],['Eye examination',/\b(?:eye exam(?:ination)?|vision test)\b/gi],
  ['Audiometry',/\b(?:audiometry|hearing test)\b/gi],['Dengue test',/\b(?:dengue test|ns1)\b/gi],['Sputum test',/\b(?:sputum test|gene xpert|genexpert)\b/gi],
  ['Electrolyte test',/\b(?:electrolytes?|electrolyte test)\b/gi],['Blood typing',/\b(?:blood typ(?:e|ing))\b/gi],
  ['Colonoscopy',/\bcolonoscopy\b/gi],['Endoscopy',/\bendoscopy\b/gi],['Biopsy',/\bbiopsy\b/gi],
@@ -61,7 +62,9 @@ export function classify(q:string,previous?:Decision):Decision{
  if(services.length>10)return result('clarify');
  const cost=/\b(?:cost|costs|price|prices|pricing|expense|expenses|budget|estimate|quotation|affordab\w*|cheap\w*|magkano|gastos|presyo|mura|bayad|total|how much)\b/.test(question);
  const externalProvider=/\b(?:provider|providers|clinic|clinics|hospital|hospitals|laborator(?:y|ies)|nearby|nearest|near me|malapit|compare|best option)\b/.test(question);
- const provider=externalProvider||/\b(?:where|saan)\b/.test(question);
+ const providerBrands=recognizedProviderBrands(question);
+ const provider=externalProvider||providerBrands.length>0||/\b(?:where|saan)\b/.test(question);
+ const followupBrands=providerBrands.length?providerBrands:previous?.providerBrands;
  const assistance=/\b(?:philhealth|malasakit|financial assistance|medical assistance|dswd|pcso|discount)\b/.test(question);
  const requirements=/\b(?:requirements?|what to bring|kailangan|documents)\b/.test(question);
  const topic=/\b(?:queue|pila|queueing|qr|registration|register|arrival|ticket)\b/.test(question)?'queue registration':/\b(?:appointment|booking|book|schedule|activity|activities|appointment|iskedyul)\b/.test(question)?'appointment booking':/\b(?:health unit|quecare|facility|service directory|vaccination|bakuna)\b/.test(question)?'service directory':undefined;
@@ -69,12 +72,13 @@ export function classify(q:string,previous?:Decision):Decision{
  if(localBooking&&!cost&&!assistance)return result('directory',[],{topic});
  if(services.length&&(invalidQuantity||cost||provider||assistance||requirements||/\b(?:recommended|referred|requested|inirekomenda)\b/.test(question)||/^[\w ,+()/-]+$/.test(question)&&question.split(/\s+/).length<=4)){
   if(invalidQuantity)return result('invalid_quantity');
-  return result('research',services,{assistance,requirements,providerSearch:provider&&!cost});
+  return result('research',services,{assistance,requirements,providerSearch:provider&&!cost,providerBrands});
  }
+ if(providerBrands.length&&previous?.services.length)return result('research',previous.services,{assistance,requirements,providerSearch:!cost,providerBrands});
  if(topic&&!cost&&!provider&&!assistance&&/\b(?:quecare|health unit|queue number|queue registration|queueing|queue|pila|appointment|booking|book|activities|activity|service directory|qr|ticket|arrival|registration|vaccination|bakuna|register)\b/.test(question))return result('directory',[],{topic});
- if(previous?.services.length&&/^(?:please |can you |could you )?(?:what (?:is|are) (?:the )?(?:total|price|cost|requirements)|how much (?:in total|altogether|for (?:all|these|them))|which (?:is|one is) (?:cheapest|nearest|best|most affordable)|(?:find|show|compare|suggest|recommend) (?:nearby |the |local )?(?:providers|clinics|hospitals|prices|costs)|what (?:do i|should i) bring|(?:any )?(?:financial assistance|philhealth|discounts|requirements)|magkano (?:lahat|ito)|saan (?:ito|malapit)|ano ang (?:kailangan|gastos))[?.!\s]*$/.test(question))return result('research',previous.services,{assistance,requirements,providerSearch:provider&&!cost});
- if(/^(?:and (?:the )?)?(?:all|total|how much|cheapest|nearest|compare|what about (?:the )?others|magkano lahat|saan malapit)[?.!\s]*$/.test(question)&&previous?.services.length)return result('research',previous.services,{providerSearch:provider&&!cost});
+ if(previous?.services.length&&/^(?:please |can you |could you )?(?:what (?:is|are) (?:the )?(?:total|price|cost|requirements)|how much (?:in total|altogether|for (?:all|these|them))|which (?:is|one is) (?:cheapest|nearest|best|most affordable)|(?:find|show|compare|suggest|recommend) (?:nearby |the |local )?(?:providers|clinics|hospitals|prices|costs)|what (?:do i|should i) bring|(?:any )?(?:financial assistance|philhealth|discounts|requirements)|magkano (?:lahat|ito)|saan (?:ito|malapit)|ano ang (?:kailangan|gastos))[?.!\s]*$/.test(question))return result('research',previous.services,{assistance,requirements,providerSearch:provider&&!cost,providerBrands:followupBrands});
+ if(/^(?:and (?:the )?)?(?:all|total|how much|cheapest|nearest|compare|what about (?:the )?others|magkano lahat|saan malapit)[?.!\s]*$/.test(question)&&previous?.services.length)return result('research',previous.services,{providerSearch:provider&&!cost,providerBrands:followupBrands});
  if(assistance)return result('research',[],{assistance:true});
- if(services.length||/^(?:how much|estimate|cost estimate|magkano|price|total|where can i get (?:it|them)|nearby providers)[?.!\s]*$/.test(question)||/\b(?:healthcare|health care|medical service|recommended services|diagnostic test|laboratory|clinic|hospital)\b/.test(question)&&(cost||provider))return result('clarify');
+ if(services.length||providerBrands.length||/^(?:how much|estimate|cost estimate|magkano|price|total|where can i get (?:it|them)|nearby providers)[?.!\s]*$/.test(question)||/\b(?:healthcare|health care|medical service|recommended services|diagnostic test|laboratory|clinic|hospital)\b/.test(question)&&(cost||provider))return result('clarify');
  return result('out_of_scope');
 }
