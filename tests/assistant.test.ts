@@ -155,7 +155,7 @@ describe('research adapter',()=>{
   const qc=resolveArea({cityCode:'1381300000',consent:true})!;
   search.context.mockResolvedValue(contextDocuments({grounding:{generic:[{
    url:'https://quezoncity.gov.ph/laboratory.pdf',title:'City Hospital Citizen Charter',
-   snippets:['| Service | Fee |\n| CBC | ₱180.00 |\n| Urinalysis | PHP 65.00 |'],
+   snippets:['| Service | Fee |\n| CBC | ₱180.00 |\nUrinalysis –\nPHP 65.00'],
   }]}}));
   const r=await research(services,qc,{radius:10},AbortSignal.timeout(1000),search);
   expect(search.web).toHaveBeenCalledOnce();expect(search.places).toHaveBeenCalledOnce();
@@ -163,6 +163,7 @@ describe('research adapter',()=>{
   expect(search.context).toHaveBeenCalledOnce();
   expect(estimate(services,r.evidence)).toMatchObject({totalMin:425,totalMax:425,complete:true});
   expect(r.evidence.filter(e=>e.min!==undefined).map(e=>e.source.excerpt)).toContain('| CBC | ₱180.00 |');
+  expect(r.evidence.filter(e=>e.min!==undefined).map(e=>e.source.excerpt)).toContain('Urinalysis –\nPHP 65.00');
  });
  it('does not assign a fee from another city or from a promotional schedule',async()=>{
   const search=makeAdapters();

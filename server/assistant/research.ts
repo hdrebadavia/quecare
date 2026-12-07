@@ -44,7 +44,16 @@ const facilityName=/\b(?:hospital|clinic|laborator(?:y|ies)|diagnostics?|medical
 const namedFacility=/^(?!.*\b(?:fees?|prices?|rates?|opens?|offered|announces?|service at)\b).{2,140}\b(?:hospital|clinic|laboratory|medical cent(?:er|re)|diagnostic cent(?:er|re)|health (?:department|office|cent(?:er|re))|infirmary)(?:\s*\([a-z0-9-]{2,12}\))?$/i;
 const serviceListing=/\b(?:laborator(?:y|ies)|pathology|services?|offers?|provides?|fees?|rates?|prices?|charges?)\b/i;
 type Rejections={invalidExcerpt:number;wrongCity:number;noPrice:number;noProvider:number};
-const evidenceRows=(snippet:string)=>snippet.split('\n').filter(Boolean);
+const priceContinuation=new RegExp('^'+currency+'\\s*'+amount+'(?:'+rangeSeparator+'(?:'+currency+'\\s*)?'+amount+')?\\s*\\.?$','i');
+function evidenceRows(snippet:string){
+ const rows:string[]=[];
+ for(const line of snippet.split('\n').filter(Boolean)){
+  // PDF extraction can wrap a fee onto the next line after its explicit separator.
+  if(rows.length&&/[:=–—-]\s*$/.test(rows[rows.length-1])&&priceContinuation.test(line.trim()))rows[rows.length-1]+='\n'+line;
+  else rows.push(line);
+ }
+ return rows;
+}
 function isLocal(doc:SearchDocument,excerpt:string,area:Area){
  return matchesCity([doc.source.title,doc.place?.address,excerpt].filter(Boolean).join(' '),area,doc.source.source);
 }
