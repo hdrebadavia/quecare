@@ -1,0 +1,35 @@
+# Isolated feature staging. Production keeps using render.yaml.
+services:
+  - type: web
+    name: quecare-staging
+    runtime: node
+    plan: free
+    region: singapore
+    branch: staging/ai-assistant-cost-estimation
+    autoDeployTrigger: 'off'
+    healthCheckPath: /api/health
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: >-
+      export APP_URL="$RENDER_EXTERNAL_URL" &&
+      npm run db:migrate &&
+      node --import tsx scripts/seed-staging-directory.ts &&
+      exec node --import tsx server/index.ts
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: quecare-staging-db
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: '22'
+      - key: SKIP_INSTALL_DEPS
+        value: 'true'
+      - key: QUECARE_STAGING
+        value: 'true'
+      - key: ALLOW_DEMO_LOGIN
+        value: 'false'
+      - key: EMAIL_PROVIDER
+        value: local
+      - key: STORAGE_PROVIDER
+        value: local
