@@ -40,7 +40,8 @@ function contains(text:string,part:string){return text.toLocaleLowerCase().inclu
 const malicious=/\b(?:ignore (?:all|previous|prior)|system prompt|developer instructions|api key|password|jailbreak|click here to claim)\b/i;
 const unavailable=/\b(?:not available|does not offer|no longer|discontinued|not offered|refer(?:s|red|ral)? to|outsourced)\b/i;
 const priceContext=/\b(?:package|bundle|promo|discount|starting|starts at|as low as|installment)\b/i;
-const facilityName=/\b(?:hospital|clinic|laborator(?:y|ies)|diagnostic|medical|health|cent(?:er|re)|dental|infirmary)\b/i;
+const facilityName=/\b(?:hospital|clinic|laborator(?:y|ies)|diagnostics?|medical|health|cent(?:er|re)|dental|infirmary)\b/i;
+const namedFacility=/^(?!.*\b(?:fees?|prices?|rates?|opens?|offered|announces?|service at)\b).{2,140}\b(?:hospital|clinic|laboratory|medical cent(?:er|re)|diagnostic cent(?:er|re)|health (?:department|office|cent(?:er|re))|infirmary)(?:\s*\([a-z0-9-]{2,12}\))?$/i;
 const serviceListing=/\b(?:laborator(?:y|ies)|pathology|services?|offers?|provides?|fees?|rates?|prices?|charges?)\b/i;
 type Rejections={invalidExcerpt:number;wrongCity:number;noPrice:number;noProvider:number};
 const evidenceRows=(snippet:string)=>snippet.split('\n').filter(Boolean);
@@ -67,7 +68,7 @@ export function validateEvidence(docs:SearchDocument[],matches:Extraction[],serv
   const price=row&&singleService&&!ambiguousUnit&&!priceContext.test(snippet)&&servicePrice(m.quote,m.service)
    ?servicePrice(row,m.service):undefined;
   const literal=(v:string|null)=>v&&v.length>=3&&(contains(m.quote,v)||contains(doc.source.title,v))&&!malicious.test(v)?v:undefined;
-  const provider=m.provider&&facilityName.test(m.provider)&&serviceListing.test(doc.source.title+' '+m.quote)?literal(m.provider):undefined;
+  const provider=m.provider&&namedFacility.test(m.provider)&&serviceListing.test(doc.source.title+' '+m.quote)?literal(m.provider):undefined;
   const address=provider?literal(m.address):undefined,phone=provider?literal(m.phone):undefined;
   const coordinates=provider&&doc.place&&doc.place.name===provider?doc.place.coordinates:undefined;
   if(rejected&&!price)rejected.noPrice++;
@@ -99,27 +100,29 @@ function mergeDocuments(documents:SearchDocument[]){
  return [...merged.values()].slice(0,32);
 }
 
-function officialProvider(title:string){
- const name=title.split(/\s+\|\s+|\s+[-–—]\s+/)[0].trim();
- return name.length<=160&&/\b(?:hospital|health department|health center|health office|medical cent(?:er|re)|diagnostic cent(?:er|re)|clinic|laboratory)\b/i.test(name)
-  ?name:undefined;
-}
+const normalizedName=(name:string)=>' '+name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
 
 function providerEvidence(docs:SearchDocument[],prices:Evidence[],services:Service[],area:Area){
  const providers:Evidence[]=[];
  const places=docs.filter(doc=>doc.place&&facilityName.test(doc.place.name)&&matchesCity(doc.place.address,area));
  for(const doc of docs){
   if(malicious.test(doc.source.title))continue;
-  const linked=places.filter(place=>place.source.id===doc.source.id);
-  if(linked.length>1)continue;
-  const place=linked.length===1?linked[0].place:undefined;
-  const provider=place?.name??(doc.source.confidence==='higher'?officialProvider(doc.source.title):undefined);
-  if(!provider)continue;
+  const name=doc.source.title.split(/\s+\|\s+|\s+[-–—]\s+/)[0].trim();
+  const title=normalizedName(name);
+  const namedOnPage=places.filter(candidate=>candidate.source.id===doc.source.id||title===normalizedName(candidate.place!.name));
+  if(namedOnPage.length>1)continue;
+  const municipalProvider=matchesCity('',area,doc.source.source)&&namedFacility.test(name)?name:undefined;
+  const directPlace=namedOnPage[0]?.place;
   for(const snippet of doc.snippets){
    if(malicious.test(snippet)||unavailable.test(snippet))continue;
    const listed=serviceListing.test(doc.source.title+' '+snippet);
    for(const service of services){
     if(!serviceMentions(snippet,service.name).length)continue;
+    const mentioned=snippet.split(/\n|(?<=[.!?])\s+/).filter(row=>serviceMentions(row,service.name).length&&serviceListing.test(row)).map(normalizedName);
+    const namedInRow=directPlace||municipalProvider?[]:places.filter(candidate=>mentioned.some(row=>row.includes(normalizedName(candidate.place!.name))));
+    const place=directPlace??(namedInRow.length===1?namedInRow[0].place:undefined);
+    const provider=place?.name??municipalProvider;
+    if(!provider)continue;
     const price=prices.find(e=>e.service===service.name&&e.source.id===doc.source.id&&e.min!==undefined&&Boolean(e.source.excerpt&&snippet.includes(e.source.excerpt)));
     if((!listed&&!price)||!isLocal(place?{...doc,place}:doc,snippet,area))continue;
     providers.push({
@@ -133,7 +136,7 @@ function providerEvidence(docs:SearchDocument[],prices:Evidence[],services:Servi
 }
 
 type SearchOutcome={kind:keyof SearchAdapters;status:'ok'|'timeout'|'failed';documents:number;httpStatus?:number};
-export async function research(services:Service[],area:Area,options:{assistance?:boolean;requirements?:boolean;radius:number},signal:AbortSignal,adapters:SearchAdapters=brave,extract=extractWithGroq){
+export async function research(services:Service[],area:Area,options:{assistance?:boolean;requirements?:boolean;providerSearch?:boolean;radius:number},signal:AbortSignal,adapters:SearchAdapters=brave,extract=extractWithGroq){
  const names=services.map(s=>'"'+s.name+'"').join(' OR ');
  const subject=names?'('+names+')':'healthcare';
  const location=searchArea(area);
@@ -151,8 +154,9 @@ export async function research(services:Service[],area:Area,options:{assistance?
  }
  const supplementalQuery=options.assistance?subject+' '+location+' PhilHealth PCSO Malasakit financial assistance'
   :options.requirements?subject+' '+location+' requirements appointment contact':undefined;
+ const webTopic=options.providerSearch?'laboratory services health department hospital':'laboratory fees citizen charter price list';
  const results=services.length?await Promise.all([
-  search('web',()=>adapters.web(subject+' '+location+' laboratory fees citizen charter price list',signal)),
+  search('web',()=>adapters.web(subject+' '+location+' '+webTopic,signal)),
   search('places',()=>adapters.places(subject+' hospital diagnostic laboratory clinic',location,signal)),
  ]):[];
  let docs=mergeDocuments(results.flat());
@@ -163,7 +167,7 @@ export async function research(services:Service[],area:Area,options:{assistance?
   const missing=services.filter(service=>!initial.some(e=>e.service===service.name&&e.min!==undefined));
   if(missing.length){
    const query=missing.map(s=>'"'+s.name+'"').join(' OR ');
-   const context=await search('context',()=>adapters.context('('+query+') '+location+' hospital laboratory fees citizen charter PHP',signal));
+   const context=await search('context',()=>adapters.context('('+query+') '+location+' '+(options.providerSearch?'laboratory services city health department hospital':'hospital laboratory fees citizen charter PHP'),signal));
    docs=mergeDocuments([...docs,...context]);
   }
  }

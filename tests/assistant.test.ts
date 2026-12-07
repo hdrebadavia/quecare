@@ -189,6 +189,19 @@ describe('research adapter',()=>{
   const providers=rankProviders(services,r.evidence,undefined,10);
   expect(providers).toEqual([expect.objectContaining({name:'Cebu City Health Department',services:['Urinalysis'],sources:[url],estimate:expect.objectContaining({totalMin:null})})]);
  });
+ it('targets service listings for provider questions and rejects headlines as provider names',async()=>{
+  const search=makeAdapters();
+  const cebu=resolveArea({cityCode:'0730600000',consent:true})!;
+  search.web.mockResolvedValue(documents({web:{results:[
+   {url:'https://www.pna.gov.ph/article',title:'Zero balance bill for Cebu City patients vowed amid high hospital fees',description:'Laboratory services including urinalysis are covered.'},
+   {url:'https://www.cebucity.gov.ph/fees',title:'LABORATORY SERVICE (OUT-PATIENT SERVICES)',description:'Urinalysis services are available.'},
+   {url:'https://www.cebucity.gov.ph/city-health-department/',title:'City Health Department (CHD) | City Of Cebu',description:'Laboratory Services: Hematology and Urinalysis.'},
+  ]}}));
+  const decision=classify('Where can I get a urinalysis?');
+  const r=await research(decision.services,cebu,{radius:10,providerSearch:decision.providerSearch},AbortSignal.timeout(1000),search);
+  expect(search.web.mock.calls[0][0]).toContain('laboratory services health department');
+  expect(rankProviders(decision.services,r.evidence,undefined,10).map(p=>p.name)).toEqual(['City Health Department (CHD)']);
+ });
 });
 describe('assistant HTTP contract',()=>{
  const facilityId=randomUUID();

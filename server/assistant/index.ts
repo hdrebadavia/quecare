@@ -57,7 +57,7 @@ assistantRouter.post('/',rate,async(req,res)=>{
  if(!area)return reply(template('clarify',lang));
  if(!process.env.BRAVE_SEARCH_API_KEY)return reply(template('unavailable',lang));
  try{
-  const result=await research(decision.services,area,{assistance:decision.assistance,requirements:decision.requirements,radius:d.radius},AbortSignal.timeout(45000));
+  const result=await research(decision.services,area,{assistance:decision.assistance,requirements:decision.requirements,providerSearch:decision.providerSearch,radius:d.radius},AbortSignal.timeout(45000));
   const costs=estimate(decision.services,result.evidence),providers=rankProviders(decision.services,result.evidence,d.location,d.radius);
   const sourceMap=new Map<string,Source>();
   for(const source of [...result.evidence.map(e=>e.source),...result.supplemental]){const old=sourceMap.get(source.id);sourceMap.set(source.id,{...source,excerpt:[...new Set([...(old?.excerpt?.split('\n')??[]),source.excerpt??''])].filter(Boolean).join('\n')});}
