@@ -242,6 +242,19 @@ describe('research adapter',()=>{
   expect(providers.every(p=>p.estimate.totalMin===null)).toBe(true);
   expect(estimate(request.services,r.evidence).totalMin).toBeNull();
  });
+ it('uses a named provider’s official branch search and keeps the branch address ahead of its corporate footer',async()=>{
+  const search=makeAdapters();
+  const qc=resolveArea({cityCode:'1381300000',consent:true})!;
+  search.web.mockResolvedValue(documents({web:{results:[{
+   url:'https://www.themedicalcityclinic.com/timog/',title:'TIMOG - The Medical City Clinic',
+   description:'Clinic Information Location: 56 Timog Avenue, Quezon City Contact No: 555 0000. Corporate office in Pasig City.',
+   extra_snippets:['Diagnostic Services: Laboratory and imaging.'],
+  }]}}));
+  const request=classify('Where can I get laboratory services at The Medical City Clinic?');
+  const r=await research(request.services,qc,{radius:10,providerSearch:true,providerBrands:request.providerBrands},AbortSignal.timeout(1000),search);
+  expect(search.web.mock.calls[0][0]).toContain('site:themedicalcityclinic.com');
+  expect(rankProviders(request.services,r.evidence,undefined,10)).toEqual([expect.objectContaining({name:'The Medical City Clinic – TIMOG',address:'56 Timog Avenue, Quezon City'})]);
+ });
 });
 describe('assistant HTTP contract',()=>{
  const facilityId=randomUUID();
