@@ -2,7 +2,7 @@ import type {Area,Evidence,Service} from './types.js';
 import type {SearchDocument} from './sources.js';
 import {extractServices,serviceMentions} from './classifier.js';
 import {extractWithGroq,type Extraction} from './groq.js';
-import {matchesCity,searchArea} from './location.js';
+import {citySearchName,matchesCity,searchArea} from './location.js';
 import {BraveSearchError,braveSearch,bravePlaces,braveContext} from './brave.js';
 import {officialPrivateBranch,providerBrandName,providerClinicHost,recognizedProviderBrands,type ProviderBrand} from './private-providers.js';
 const amount='(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)';
@@ -140,7 +140,7 @@ function providerEvidence(docs:SearchDocument[],prices:Evidence[],services:Servi
    const listed=serviceListing.test(doc.source.title+' '+snippet);
    for(const service of services){
     const explicitService=serviceMentions(snippet,service.name).length>0;
-    const labListing=service.name==='Laboratory test'&&directPlace&&/\bdiagnostic services\b[\s\S]{0,120}\blaboratory\b/i.test(snippet);
+    const labListing=service.name==='Laboratory test'&&doc.place&&/\bdiagnostic services\b[\s\S]{0,120}\blaboratory\b|^laboratory\s*$/im.test(snippet);
     if(!explicitService&&!labListing)continue;
     const mentioned=snippet.split(/\n|(?<=[.!?])\s+/).filter(row=>serviceMentions(row,service.name).length&&serviceListing.test(row)).map(normalizedName);
     const namedInRow=directPlace||publishedProvider?[]:places.filter(candidate=>mentioned.some(row=>row.includes(normalizedName(candidate.place!.name))));
@@ -184,7 +184,8 @@ export async function research(services:Service[],area:Area,options:{assistance?
   :options.requirements?subject+' '+location+' requirements appointment contact':undefined;
  const webTopic=options.providerSearch?'laboratory services clinic hospital diagnostic center':'laboratory fees hospital clinic diagnostic price list';
  const branchQuery=branded.length===1&&options.providerSearch&&services.some(service=>service.name==='Laboratory test');
- const webQuery=branchQuery?names+' '+location+' laboratory services site:'+providerClinicHost(branded[0]):subject+' '+location+' '+webTopic;
+ const officialBranchQuery=branchQuery?'"'+citySearchName(area)+'" laboratory branch location site:'+providerClinicHost(branded[0]):undefined;
+ const webQuery=officialBranchQuery??subject+' '+location+' '+webTopic;
  const results=services.length?await Promise.all([
   search('web',()=>adapters.web(webQuery,signal)),
   search('places',()=>adapters.places(brands.trim()||subject+' hospital diagnostic laboratory clinic',location,signal)),
@@ -199,7 +200,8 @@ export async function research(services:Service[],area:Area,options:{assistance?
   if(missing.length){
    const query=searchTerms(missing);
    const contextTopic=options.providerSearch?'laboratory services clinic hospital diagnostic center':'hospital laboratory fees citizen charter PHP';
-   const context=await search('context',()=>adapters.context('('+query+')'+brands+' '+location+' '+contextTopic,signal));
+   const contextQuery=officialBranchQuery?officialBranchQuery+' diagnostic services': '('+query+')'+brands+' '+location+' '+contextTopic;
+   const context=await search('context',()=>adapters.context(contextQuery,signal));
    docs=mergeDocuments([...docs,...context],area);
   }
  }
@@ -223,7 +225,8 @@ export async function research(services:Service[],area:Area,options:{assistance?
  })).slice(0,5);
  if(diagnostics)console.info('assistant_research',JSON.stringify({
   outcomes,documents:docs.length,pricedServices:new Set(evidence.filter(e=>e.min!==undefined).map(e=>e.service)).size,
-  providerMatches:new Set(evidence.filter(e=>e.provider).map(e=>e.provider)).size,rejected,
+  providerMatches:new Set(evidence.filter(e=>e.provider).map(e=>e.provider)).size,
+  localPlaces:docs.filter(doc=>doc.place&&matchesCity(doc.place.address,area)).length,rejected,
  }));
  return {evidence,supplemental,partial:outcomes.some(o=>o.status!=='ok'),searched:docs.length};
 }
