@@ -50,6 +50,13 @@ describe('local scope classification',()=>{
   expect(classify('total',d).services).toEqual(d.services);
   expect(classify('How much is a laptop?',d).intent).toBe('out_of_scope');
  });
+ it('uses recognized provider names for new questions and retains them for related followups',()=>{
+  const d=classify('Where can I get laboratory services at Hi Precision?');
+  expect(d).toMatchObject({intent:'research',providerSearch:true,providerBrands:['hiPrecision'],services:[{name:'Laboratory test',quantity:1}]});
+  expect(classify('total',d).providerBrands).toEqual(['hiPrecision']);
+  expect(classify('What about The Medical City Clinic?',d).providerBrands).toEqual(['medicalCity']);
+  expect(classify('Estimate urinalysis',d).providerBrands).toEqual([]);
+ });
  it('rejects over ten services',()=>expect(classify('cost of CBC, urinalysis, chest x-ray, FBS, HbA1c, lipid profile, creatinine, ECG, ultrasound, MRI, CT scan').intent).toBe('clarify'));
  it('provides a consistent localized rejection',()=>{expect(message('out_of_scope','en')).toContain('only assist');expect(message('out_of_scope','fil')).toContain('Paumanhin');});
 });
@@ -200,8 +207,40 @@ describe('research adapter',()=>{
   ]}}));
   const decision=classify('Where can I get a urinalysis?');
   const r=await research(decision.services,cebu,{radius:10,providerSearch:decision.providerSearch},AbortSignal.timeout(1000),search);
-  expect(search.web.mock.calls[0][0]).toContain('laboratory services health department');
+  expect(search.web.mock.calls[0][0]).toContain('laboratory services clinic hospital');
   expect(rankProviders(decision.services,r.evidence,undefined,10).map(p=>p.name)).toEqual(['City Health Department (CHD)']);
+ });
+ it('includes private and government facilities with local service evidence',async()=>{
+  const search=makeAdapters();
+  const qc=resolveArea({cityCode:'1381300000',consent:true})!;
+  search.web.mockResolvedValue(documents({web:{results:[
+   {url:'https://sunriselab.com.ph/services',title:'Sunrise Diagnostics',description:'Our Quezon City laboratory offers urinalysis.'},
+   {url:'https://quezoncity.gov.ph/health',title:'City Health Department | Quezon City',description:'Laboratory services include urinalysis.'},
+   {url:'https://news.example.org/guide',title:'Sunrise Diagnostics',description:'Our Quezon City laboratory offers urinalysis.'},
+   {url:'https://www.hi-precision.com.ph/branch-collection/wrong-city',title:'Wrong City',description:'Our Mandaue City branch at 1 Example Road offers urinalysis.'},
+  ]}}));
+  const request=classify('Where can I get urinalysis?');
+  const r=await research(request.services,qc,{radius:10,providerSearch:true},AbortSignal.timeout(1000),search);
+  const providers=rankProviders(request.services,r.evidence,undefined,10);
+  expect(providers.map(p=>p.name).sort()).toEqual(['City Health Department','Sunrise Diagnostics']);
+  expect(providers.find(p=>p.name==='Sunrise Diagnostics')?.sources).toEqual(['https://sunriselab.com.ph/services']);
+ });
+ it('uses branch pages for the named private providers without borrowing other providers’ fees',async()=>{
+  const search=makeAdapters();
+  const qc=resolveArea({cityCode:'1381300000',consent:true})!;
+  search.web.mockResolvedValue(documents({web:{results:[
+   {url:'https://www.hi-precision.com.ph/branch-collection/east-avenue',title:'East Avenue',description:'18 East Avenue, Quezon City',extra_snippets:['Laboratory Examination (Blood, Urine, Stool, Etc.) | Walk-In']},
+   {url:'https://www.themedicalcityclinic.com/timog/',title:'TIMOG - The Medical City Clinic',description:'Clinic Information. Location: | 56 Timog Avenue, Quezon City. Contact No:',extra_snippets:['Diagnostic Services\nLaboratory\nDrug Test']},
+   {url:'https://quezoncity.gov.ph/lab',title:'City Health Department',description:'Laboratory test fee: ₱150.'},
+   {url:'https://www.hi-precision.com.ph/packages-employment',title:'Hi-Precision Diagnostics',description:'Laboratory test fee: ₱999.'},
+  ]}}));
+  const request=classify('Where can I get laboratory services at Hi-Precision or The Medical City?');
+  const r=await research(request.services,qc,{radius:10,providerSearch:true,providerBrands:request.providerBrands},AbortSignal.timeout(1000),search);
+  expect(search.web.mock.calls[0][0]).toContain('"Hi-Precision Diagnostics" OR "The Medical City"');
+  const providers=rankProviders(request.services,r.evidence,undefined,10);
+  expect(providers.map(p=>p.name)).toEqual(['Hi-Precision Diagnostics – East Avenue','The Medical City Clinic – TIMOG']);
+  expect(providers.every(p=>p.estimate.totalMin===null)).toBe(true);
+  expect(estimate(request.services,r.evidence).totalMin).toBeNull();
  });
 });
 describe('assistant HTTP contract',()=>{
